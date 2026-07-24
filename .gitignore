@@ -1,0 +1,11 @@
+# Local Supabase credentials — never commit this
+config.js
+ 
+# OS junk
+.DS_Store
+Thumbs.db
+ 
+# Editor folders
+.vscode/
+.idea/
+ 
