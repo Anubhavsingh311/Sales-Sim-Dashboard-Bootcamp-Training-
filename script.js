@@ -5,10 +5,9 @@
  */
 
 // Configuration Constants
-// SUPABASE_URL and API_KEY are loaded from config.js (see config.example.js for setup)
 const CONFIG = {
-  SUPABASE_URL: ENV.SUPABASE_URL,
-  API_KEY: ENV.API_KEY,
+  SUPABASE_URL: "https://keepskbarhhfdngcjzft.supabase.co",
+  API_KEY: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtlZXBza2JhcmhoZmRuZ2NqemZ0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODM0MDYyMjgsImV4cCI6MjA5ODk4MjIyOH0.WFFWPpOsEBQli_BqvrefjrGDSjvFLqsVC3FCV4ls6oQ",
   CACHE_KEY_PREFIX: "anusim_sales_cache_",
   CACHE_TTL_MS: 10 * 60 * 1000, // 10 minutes
   REFRESH_INTERVAL_MS: 5 * 60 * 1000 // 5 minutes
