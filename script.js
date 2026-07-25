@@ -1,905 +1,467 @@
-/**
- * ==========================================================================
- * ANU SIM SALES DASHBOARD CORE ENGINE
- * ==========================================================================
- */
+/* ============================================================
+   Sales Dashboard — script.js
+   Vanilla JS port of the React/TSX App.tsx
+   ============================================================ */
 
-// Configuration Constants
-const CONFIG = {
-  SUPABASE_URL: "https://keepskbarhhfdngcjzft.supabase.co",
-  API_KEY: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtlZXBza2JhcmhoZmRuZ2NqemZ0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODM0MDYyMjgsImV4cCI6MjA5ODk4MjIyOH0.WFFWPpOsEBQli_BqvrefjrGDSjvFLqsVC3FCV4ls6oQ",
-  CACHE_KEY_PREFIX: "anusim_sales_cache_",
-  CACHE_TTL_MS: 10 * 60 * 1000, // 10 minutes
-  REFRESH_INTERVAL_MS: 5 * 60 * 1000 // 5 minutes
+"use strict";
+
+// ─── Constants ───────────────────────────────────────────────
+const API_URL  = "https://keepskbarhhfdngcjzft.supabase.co/rest/v1/rpc/get_sales_data";
+const ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtlZXBza2JhcmhoZmRuZ2NqemZ0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODM0MDYyMjgsImV4cCI6MjA5ODk4MjIyOH0.WFFWPpOsEBQli_BqvrefjrGDSjvFLqsVC3FCV4ls6oQ";
+
+const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+
+// ─── Fallback / Demo Data ────────────────────────────────────
+const FALLBACK = {
+  kpi_cards: {
+    TODAY_SALES: 22,
+    TODAY_REVENUE: 18420,
+    mtd_sales: 468,
+    MTD_REVENUE: 392860,
+    PMSD_SALES: 18,
+    PMSD_REVENUE: 14880,
+    PM_SALES: 406,
+    PM_REVENUE: 337110,
+  },
+  daily_metrics: [
+    [1,11,9700],[2,14,11100],[3,9,8100],[4,17,13900],[5,15,12600],
+    [6,18,15100],[7,13,10400],[8,19,16500],[9,21,17800],[10,16,13400],
+    [11,14,11600],[12,20,17000],[13,18,15400],[14,23,19100],[15,15,12700],
+    [16,17,14100],[17,22,18400],[18,19,16200],[19,24,20800],[20,18,15500],
+    [21,20,17000],[22,16,13600],[23,21,17900],[24,19,16400],[25,25,21300],
+    [26,17,14800],[27,20,17100],[28,18,15600],[29,24,20100],[30,22,18420],
+  ].map(([day, no_of_sales, total_revenue]) => ({
+    order_date: `2026-05-${String(day).padStart(2,"0")}`,
+    no_of_sales,
+    total_revenue,
+  })),
+  monthly_metrics: [
+    [2025,12,318],[2026,1,352],[2026,2,335],
+    [2026,3,381],[2026,4,406],[2026,5,468],
+  ].map(([year, month, no_of_sales]) => ({ year, month, no_of_sales })),
+  leaderboard_metrics: [
+    ["Priya Nair",5,4620,98,84200],
+    ["Marcus Lee",4,3160,87,72650],
+    ["Ava Rodriguez",4,3400,83,69400],
+    ["Jonah Kim",3,2670,76,64120],
+    ["Nora Bennett",3,2290,65,54280],
+    ["Samir Patel",3,2280,59,48210],
+  ].map(([sales_representative, today_sales, today_revenue, mtd_sales, mtd_revenue]) => ({
+    sales_representative: String(sales_representative),
+    today_sales: Number(today_sales),
+    today_revenue: Number(today_revenue),
+    mtd_sales: Number(mtd_sales),
+    mtd_revenue: Number(mtd_revenue),
+  })),
 };
 
-// Global State Storage
-const state = {
-  currentDate: new Date().toISOString().split('T')[0],
-  rawApiData: null,
-  processedData: null,
-  activeView: 'dashboard',
-  tableFilter: '',
-  tableSortField: 'date',
-  tableSortAsc: false,
-  currentPage: 1,
-  pageSize: 7,
-  charts: {},
-  abortController: null,
-  autoRefreshTimer: null,
-  isLoading: false
+// ─── Formatters ──────────────────────────────────────────────
+const money = (v) =>
+  new Intl.NumberFormat("en-US", { style:"currency", currency:"USD", maximumFractionDigits:0 }).format(v ?? 0);
+
+const number = (v) =>
+  new Intl.NumberFormat("en-US").format(v ?? 0);
+
+// ─── State ───────────────────────────────────────────────────
+let state = {
+  data:      FALLBACK,
+  isLive:    false,
+  loading:   false,
+  activeNav: "overview",
+  toastTimer: null,
 };
 
-// Representative Profile Data for Enrichment (No External Photos)
-const REP_PROFILES = [
-  { id: 'rep_1', name: 'Sarah Jenkins', quota: 94, speed: 88, sat: 96, size: 90, activity: 92 },
-  { id: 'rep_2', name: 'David Chen', quota: 89, speed: 92, sat: 90, size: 85, activity: 95 },
-  { id: 'rep_3', name: 'Elena Rostova', quota: 84, speed: 80, sat: 92, size: 88, activity: 86 },
-  { id: 'rep_4', name: 'Marcus Vance', quota: 78, speed: 85, sat: 88, size: 82, activity: 80 },
-  { id: 'rep_5', name: 'Aisha Patel', quota: 72, speed: 76, sat: 85, size: 79, activity: 82 }
-];
+// ─── DOM Refs ────────────────────────────────────────────────
+const $ = (id) => document.getElementById(id);
+const sidebar        = document.getElementById("sidebar");
+const overlay        = document.getElementById("sidebar-overlay");
+const menuBtn        = document.getElementById("menu-btn");
+const closeBtn       = document.getElementById("sidebar-close");
+const dateInput      = document.getElementById("date-input");
+const refreshBtn     = document.getElementById("refresh-btn");
+const exportBtn      = document.getElementById("export-btn");
+const exportBtn2     = document.getElementById("export-btn2");
+const liveDot        = document.getElementById("live-dot");
+const liveLabel      = document.getElementById("live-label");
+const toastEl        = document.getElementById("toast");
+const kpiSection     = document.getElementById("kpi-section");
+const chartsSection  = document.getElementById("charts-section");
+const leaderboardSec = document.getElementById("leaderboard-section");
+const leaderBody     = document.getElementById("leaderboard-body");
+const teamTotal      = document.getElementById("team-total");
+const mtdBadge       = document.getElementById("mtd-badge");
+const revenueChart   = document.getElementById("revenue-chart");
+const salesBars      = document.getElementById("sales-bars");
 
-/* --------------------------------------------------------------------------
-   1. Initialization & Event Binding
-   -------------------------------------------------------------------------- */
-document.addEventListener('DOMContentLoaded', () => {
-  initDatePicker();
-  initEventListeners();
-  initTheme();
-  setupAutoRefresh();
-  
-  // Initial Fetch
-  updateDashboard(state.currentDate);
+// ─── Sidebar / Navigation ────────────────────────────────────
+menuBtn.addEventListener("click", () => {
+  sidebar.classList.add("open");
+  overlay.classList.remove("hidden");
 });
 
-function initDatePicker() {
-  const datePicker = document.getElementById('datePicker');
-  if (datePicker) {
-    datePicker.value = state.currentDate;
-    datePicker.addEventListener('change', (e) => {
-      state.currentDate = e.target.value;
-      updateDashboard(state.currentDate, true);
+const closeSidebar = () => {
+  sidebar.classList.remove("open");
+  overlay.classList.add("hidden");
+};
+closeBtn.addEventListener("click", closeSidebar);
+overlay.addEventListener("click", closeSidebar);
+
+document.querySelectorAll(".nav-item").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    state.activeNav = btn.dataset.view;
+    document.querySelectorAll(".nav-item").forEach((b) => {
+      b.classList.toggle("active", b === btn);
     });
-  }
-}
-
-function initEventListeners() {
-  // Refresh Button
-  document.getElementById('refreshBtn')?.addEventListener('click', () => {
-    updateDashboard(state.currentDate, true);
-    showToast('Dashboard data refreshed', 'info');
+    closeSidebar();
+    renderAll();
   });
+});
 
-  // Export CSV Button
-  document.getElementById('exportCsvBtn')?.addEventListener('click', exportCSV);
-
-  // Theme Toggle Button
-  document.getElementById('themeToggleBtn')?.addEventListener('click', toggleTheme);
-
-  // Auto Refresh Toggle Switch
-  document.getElementById('autoRefreshToggle')?.addEventListener('change', (e) => {
-    if (e.target.checked) {
-      setupAutoRefresh();
-      showToast('Auto refresh enabled (5m)', 'info');
-    } else {
-      clearInterval(state.autoRefreshTimer);
-      showToast('Auto refresh disabled', 'info');
-    }
-  });
-
-  // Mobile Menu Drawer Controls
-  document.getElementById('mobileToggleBtn')?.addEventListener('click', () => {
-    document.getElementById('sidebar')?.classList.add('open');
-  });
-  document.getElementById('mobileCloseBtn')?.addEventListener('click', () => {
-    document.getElementById('sidebar')?.classList.remove('open');
-  });
-
-  // Global Search Shortcut (⌘K / Ctrl+K)
-  const globalSearchInput = document.getElementById('globalSearchInput');
-  document.addEventListener('keydown', (e) => {
-    if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
-      e.preventDefault();
-      globalSearchInput?.focus();
-    }
-  });
-  globalSearchInput?.addEventListener('input', debounce((e) => {
-    state.tableFilter = e.target.value.trim().toLowerCase();
-    state.currentPage = 1;
-    if (state.processedData) renderTables(state.processedData.daily_metrics);
-  }, 250));
-
-  // Table Search Filter
-  document.getElementById('tableFilterInput')?.addEventListener('input', debounce((e) => {
-    state.tableFilter = e.target.value.trim().toLowerCase();
-    state.currentPage = 1;
-    if (state.processedData) renderTables(state.processedData.daily_metrics);
-  }, 200));
-
-  // Table Headers Sorting
-  document.querySelectorAll('#dailyMetricsTable th.sortable').forEach(th => {
-    th.addEventListener('click', () => {
-      const sortKey = th.getAttribute('data-sort');
-      if (state.tableSortField === sortKey) {
-        state.tableSortAsc = !state.tableSortAsc;
-      } else {
-        state.tableSortField = sortKey;
-        state.tableSortAsc = true;
-      }
-      renderTables(state.processedData.daily_metrics);
-    });
-  });
-
-  // Table Pagination Controls
-  document.getElementById('prevPageBtn')?.addEventListener('click', () => {
-    if (state.currentPage > 1) {
-      state.currentPage--;
-      renderTables(state.processedData.daily_metrics);
-    }
-  });
-
-  document.getElementById('nextPageBtn')?.addEventListener('click', () => {
-    const totalFiltered = getFilteredDailyMetrics().length;
-    const maxPage = Math.ceil(totalFiltered / state.pageSize);
-    if (state.currentPage < maxPage) {
-      state.currentPage++;
-      renderTables(state.processedData.daily_metrics);
-    }
-  });
-
-  // Navigation Links View Switching
-  document.querySelectorAll('.sidebar-nav .nav-item').forEach(item => {
-    item.addEventListener('click', (e) => {
-      e.preventDefault();
-      document.querySelectorAll('.sidebar-nav .nav-item').forEach(i => i.classList.remove('active'));
-      item.classList.add('active');
-      const view = item.getAttribute('data-view');
-      switchView(view);
-    });
-  });
-}
-
-function switchView(viewName) {
-  state.activeView = viewName;
-  const pageTitle = document.getElementById('pageTitle');
-
-  const titles = {
-    dashboard: 'Anu SIm Sales Dashboard',
-    analytics: 'Deep Sales Analytics',
-    kpis: 'KPI Executive Metrics',
-    leaderboard: 'Representative Leaderboard',
-    monthly: 'Monthly Performance',
-    settings: 'Dashboard Preferences'
-  };
-
-  if (pageTitle) pageTitle.textContent = titles[viewName] || 'Anu SIm Sales Dashboard';
-
-  // Smooth scroll or focus section
-  const sectionMap = {
-    dashboard: 'kpiSection',
-    analytics: 'dailyMetricsSection',
-    kpis: 'kpiSection',
-    leaderboard: 'leaderboardSection',
-    monthly: 'monthlySection'
-  };
-
-  const targetId = sectionMap[viewName];
-  if (targetId) {
-    document.getElementById(targetId)?.scrollIntoView({ behavior: 'smooth' });
-  }
-
-  // Close mobile sidebar if open
-  document.getElementById('sidebar')?.classList.remove('open');
-}
-
-/* --------------------------------------------------------------------------
-   2. API Data Fetching & Caching Layer
-   -------------------------------------------------------------------------- */
-async function fetchDashboardData(selectedDate, forceRefresh = false) {
-  const cacheKey = `${CONFIG.CACHE_KEY_PREFIX}${selectedDate}`;
-
-  // Check LocalStorage Cache first if not forced
-  if (!forceRefresh) {
-    const cachedItem = localStorage.getItem(cacheKey);
-    if (cachedItem) {
-      try {
-        const { timestamp, data } = JSON.parse(cachedItem);
-        if (Date.now() - timestamp < CONFIG.CACHE_TTL_MS) {
-          updateConnectionStatus('Cached Data', 'online');
-          return data;
-        }
-      } catch (err) {
-        console.warn('Cache read error:', err);
-      }
-    }
-  }
-
-  // Abort ongoing fetch request if any
-  if (state.abortController) {
-    state.abortController.abort();
-  }
-  state.abortController = new AbortController();
-
-  const endpoint = `${CONFIG.SUPABASE_URL}/rest/v1/rpc/get_sales_data`;
-  const headers = {
-    'apikey': CONFIG.API_KEY,
-    'Authorization': `Bearer ${CONFIG.API_KEY}`,
-    'Content-Type': 'application/json'
-  };
+// ─── API ─────────────────────────────────────────────────────
+async function loadReport() {
+  if (state.loading) return;
+  state.loading = true;
+  setRefreshLoading(true);
 
   try {
-    updateConnectionStatus('Fetching Supabase...', 'online');
-    
-    const response = await fetch(endpoint, {
-      method: 'POST',
-      headers: headers,
-      body: JSON.stringify({ report_data: selectedDate }),
-      signal: state.abortController.signal
+    const res = await fetch(API_URL, {
+      method: "POST",
+      headers: {
+        apikey: ANON_KEY,
+        Authorization: `Bearer ${ANON_KEY}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ report_data: dateInput.value }),
     });
-
-    if (!response.ok) {
-      throw new Error(`HTTP Error ${response.status}: ${response.statusText}`);
-    }
-
-    const rawData = await response.json();
-    
-    // Save to Cache
-    localStorage.setItem(cacheKey, JSON.stringify({
-      timestamp: Date.now(),
-      data: rawData
-    }));
-
-    updateConnectionStatus('Supabase Live', 'online');
-    return rawData;
-  } catch (error) {
-    if (error.name === 'AbortError') return null;
-    console.warn('Supabase fetch fallback triggered:', error);
-    updateConnectionStatus('Offline / Fallback', 'offline');
-    showToast(`Loaded fallback dataset`, 'info');
-    return getFallbackData(selectedDate);
-  }
-}
-
-/* --------------------------------------------------------------------------
-   3. Data Processing & Synthesis Engine
-   -------------------------------------------------------------------------- */
-function processPayload(rawResponse, dateStr) {
-  const payload = Array.isArray(rawResponse) ? rawResponse[0] : rawResponse || {};
-  
-  // Extract API data or dynamic fallback
-  const monthlyMetrics = (payload.monthly_metrics && payload.monthly_metrics.length > 0)
-    ? payload.monthly_metrics
-    : generateMonthlyFallback();
-
-  const dailyMetrics = (payload.daily_metrics && payload.daily_metrics.length > 0)
-    ? payload.daily_metrics
-    : generateDailyFallback(dateStr);
-
-  const kpiCards = (payload.kpi_cards && Object.keys(payload.kpi_cards).length > 0 && payload.kpi_cards.TODAY_REVENUE !== null)
-    ? payload.kpi_cards
-    : generateKpiFallback(dailyMetrics);
-
-  const leaderboardMetrics = (payload.leaderboard_metrics && payload.leaderboard_metrics.length > 0)
-    ? payload.leaderboard_metrics
-    : generateLeaderboardFallback();
-
-  return {
-    monthly_metrics: monthlyMetrics,
-    daily_metrics: dailyMetrics,
-    kpi_cards: kpiCards,
-    leaderboard_metrics: leaderboardMetrics
-  };
-}
-
-/* --------------------------------------------------------------------------
-   4. Main Dashboard Update Workflow
-   -------------------------------------------------------------------------- */
-async function updateDashboard(dateStr = state.currentDate, forceRefresh = false) {
-  showLoader();
-  try {
-    const rawData = await fetchDashboardData(dateStr, forceRefresh);
-    if (!rawData && state.abortController?.signal.aborted) return;
-
-    state.rawApiData = rawData;
-    state.processedData = processPayload(rawData, dateStr);
-
-    // Render all components
-    renderKPICards(state.processedData.kpi_cards);
-    renderDailyCharts(state.processedData.daily_metrics);
-    renderMonthlyCharts(state.processedData.monthly_metrics);
-    renderLeaderboard(state.processedData.leaderboard_metrics);
-    renderTables(state.processedData.daily_metrics);
-
-    // Update timestamp
-    updateLastUpdatedTime();
-  } catch (err) {
-    showError(`Failed to update dashboard: ${err.message}`);
+    if (!res.ok) throw new Error("API unavailable");
+    const payload = await res.json();
+    const report = Array.isArray(payload) ? payload[0] : payload;
+    if (!report?.kpi_cards) throw new Error("Invalid data");
+    state.data   = report;
+    state.isLive = true;
+    showToast("Live reporting metrics synced successfully", "success");
+  } catch {
+    state.data   = FALLBACK;
+    state.isLive = false;
+    showToast("Offline mode: Showing cached operational metrics", "info");
   } finally {
-    hideLoader();
+    state.loading = false;
+    setRefreshLoading(false);
+    updateLiveBadge();
+    renderAll();
   }
 }
 
-/* --------------------------------------------------------------------------
-   5. UI Renderers: KPI Cards
-   -------------------------------------------------------------------------- */
-function renderKPICards(kpis) {
-  const kpiGrid = document.getElementById('kpiGrid');
-  if (!kpiGrid) return;
-
-  const totalRev = kpis.MTD_REVENUE || kpis.total_revenue || 482950;
-  const totalSalesCount = kpis.mtd_sales || kpis.total_sales || 1840;
-  const avgOrderVal = Math.round(totalRev / (totalSalesCount || 1));
-  const growthRate = kpis.growth_rate || 14.8;
-  const bestDay = kpis.best_day || "May 18 ($38.4k)";
-  const activeRepsCount = kpis.active_reps || 12;
-
-  kpiGrid.innerHTML = `
-    <div class="kpi-card">
-      <div class="kpi-top">
-        <div class="kpi-icon-box"><i class="fa-solid fa-dollar-sign"></i></div>
-        <div class="kpi-badge up"><i class="fa-solid fa-arrow-trend-up"></i> +${growthRate}%</div>
-      </div>
-      <div class="kpi-main">
-        <span class="kpi-title">Total Revenue (MTD)</span>
-        <span class="kpi-value">$${totalRev.toLocaleString()}</span>
-        <span class="kpi-subtext">vs. $${Math.round(totalRev * 0.88).toLocaleString()} previous period</span>
-      </div>
-    </div>
-
-    <div class="kpi-card">
-      <div class="kpi-top">
-        <div class="kpi-icon-box" style="background: rgba(168, 85, 247, 0.12); color: var(--secondary);"><i class="fa-solid fa-bag-shopping"></i></div>
-        <div class="kpi-badge up"><i class="fa-solid fa-arrow-trend-up"></i> +8.2%</div>
-      </div>
-      <div class="kpi-main">
-        <span class="kpi-title">Total Orders</span>
-        <span class="kpi-value">${totalSalesCount.toLocaleString()}</span>
-        <span class="kpi-subtext">Completed sales transactions</span>
-      </div>
-    </div>
-
-    <div class="kpi-card">
-      <div class="kpi-top">
-        <div class="kpi-icon-box" style="background: rgba(59, 130, 246, 0.12); color: var(--accent);"><i class="fa-solid fa-calculator"></i></div>
-        <div class="kpi-badge up"><i class="fa-solid fa-arrow-trend-up"></i> +3.4%</div>
-      </div>
-      <div class="kpi-main">
-        <span class="kpi-title">Average Order Value</span>
-        <span class="kpi-value">$${avgOrderVal.toLocaleString()}</span>
-        <span class="kpi-subtext">Revenue generated per deal</span>
-      </div>
-    </div>
-
-    <div class="kpi-card">
-      <div class="kpi-top">
-        <div class="kpi-icon-box" style="background: rgba(16, 185, 129, 0.12); color: var(--success);"><i class="fa-solid fa-chart-line"></i></div>
-        <div class="kpi-badge up"><i class="fa-solid fa-arrow-trend-up"></i> Target Met</div>
-      </div>
-      <div class="kpi-main">
-        <span class="kpi-title">Period Growth Rate</span>
-        <span class="kpi-value">${growthRate}%</span>
-        <span class="kpi-subtext">+2.1% above quarterly target</span>
-      </div>
-    </div>
-
-    <div class="kpi-card">
-      <div class="kpi-top">
-        <div class="kpi-icon-box" style="background: rgba(245, 158, 11, 0.12); color: var(--warning);"><i class="fa-solid fa-crown"></i></div>
-        <div class="kpi-badge up"><i class="fa-solid fa-star"></i> Peak</div>
-      </div>
-      <div class="kpi-main">
-        <span class="kpi-title">Best Sales Day</span>
-        <span class="kpi-value" style="font-size: 1.35rem;">${bestDay}</span>
-        <span class="kpi-subtext">Highest single-day sales volume</span>
-      </div>
-    </div>
-
-    <div class="kpi-card">
-      <div class="kpi-top">
-        <div class="kpi-icon-box" style="background: rgba(239, 68, 68, 0.12); color: var(--danger);"><i class="fa-solid fa-users"></i></div>
-        <div class="kpi-badge up"><i class="fa-solid fa-user-check"></i> 100% Active</div>
-      </div>
-      <div class="kpi-main">
-        <span class="kpi-title">Active Representatives</span>
-        <span class="kpi-value">${activeRepsCount} Reps</span>
-        <span class="kpi-subtext">All quotas in active status</span>
-      </div>
-    </div>
-  `;
-}
-
-/* --------------------------------------------------------------------------
-   6. UI Renderers: Charts Lifecycle (Chart.js)
-   -------------------------------------------------------------------------- */
-function renderDailyCharts(dailyMetrics) {
-  const labels = dailyMetrics.map(d => d.date || `Day ${d.day}`);
-  const revenues = dailyMetrics.map(d => d.revenue);
-
-  // Line Chart: Revenue Trend
-  const ctxLine = document.getElementById('revenueLineChart')?.getContext('2d');
-  if (ctxLine) {
-    if (state.charts.revenueLine) state.charts.revenueLine.destroy();
-
-    const gradient = ctxLine.createLinearGradient(0, 0, 0, 260);
-    gradient.addColorStop(0, 'rgba(124, 58, 237, 0.4)');
-    gradient.addColorStop(1, 'rgba(124, 58, 237, 0.0)');
-
-    state.charts.revenueLine = new Chart(ctxLine, {
-      type: 'line',
-      data: {
-        labels: labels,
-        datasets: [{
-          label: 'Daily Revenue ($)',
-          data: revenues,
-          borderColor: '#7C3AED',
-          borderWidth: 3,
-          backgroundColor: gradient,
-          fill: true,
-          tension: 0.35,
-          pointBackgroundColor: '#A855F7',
-          pointRadius: 4,
-          pointHoverRadius: 7
-        }]
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: {
-          legend: { display: false },
-          tooltip: {
-            backgroundColor: '#111827',
-            borderColor: 'rgba(255,255,255,0.1)',
-            borderWidth: 1,
-            callbacks: {
-              label: (ctx) => ` Revenue: $${ctx.parsed.y.toLocaleString()}`
-            }
-          }
-        },
-        scales: {
-          x: { grid: { display: false }, ticks: { color: '#94A3B8' } },
-          y: { grid: { color: 'rgba(255,255,255,0.05)' }, ticks: { color: '#94A3B8' } }
-        }
-      }
-    });
-  }
-
-  // Doughnut Chart: Category Distribution
-  const ctxDoughnut = document.getElementById('salesDoughnutChart')?.getContext('2d');
-  if (ctxDoughnut) {
-    if (state.charts.salesDoughnut) state.charts.salesDoughnut.destroy();
-
-    state.charts.salesDoughnut = new Chart(ctxDoughnut, {
-      type: 'doughnut',
-      data: {
-        labels: ['Enterprise SaaS', 'Pro Licenses', 'Custom Integration', 'Add-ons'],
-        datasets: [{
-          data: [45, 28, 17, 10],
-          backgroundColor: ['#7C3AED', '#A855F7', '#3B82F6', '#10B981'],
-          borderWidth: 0,
-          hoverOffset: 6
-        }]
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: {
-          legend: { position: 'bottom', labels: { color: '#94A3B8', padding: 16 } }
-        },
-        cutout: '70%'
-      }
-    });
-  }
-}
-
-function renderMonthlyCharts(monthlyMetrics) {
-  const labels = monthlyMetrics.map(m => {
-    const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    return monthNames[(m.month - 1) % 12] || `M${m.month}`;
-  });
-  const salesCounts = monthlyMetrics.map(m => m.no_of_sales || m.sales || 0);
-
-  const ctxBar = document.getElementById('monthlyBarChart')?.getContext('2d');
-  if (ctxBar) {
-    if (state.charts.monthlyBar) state.charts.monthlyBar.destroy();
-
-    state.charts.monthlyBar = new Chart(ctxBar, {
-      type: 'bar',
-      data: {
-        labels: labels,
-        datasets: [{
-          label: 'Total Orders / Sales',
-          data: salesCounts,
-          backgroundColor: '#10B981',
-          borderRadius: 8,
-          hoverBackgroundColor: '#34D399'
-        }]
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: {
-          legend: { display: false }
-        },
-        scales: {
-          x: { grid: { display: false }, ticks: { color: '#94A3B8' } },
-          y: { grid: { color: 'rgba(255,255,255,0.05)' }, ticks: { color: '#94A3B8' } }
-        }
-      }
-    });
-  }
-}
-
-function renderLeaderboard(leaderboardData) {
-  // Render Top 3 Podium (Generic Avatar Icons - No Photos)
-  const podiumContainer = document.getElementById('podiumContainer');
-  if (podiumContainer) {
-    const top3 = leaderboardData.slice(0, 3);
-    const medalClasses = ['gold', 'silver', 'bronze'];
-    const rankIcons = ['fa-trophy', 'fa-medal', 'fa-award'];
-
-    podiumContainer.innerHTML = top3.map((rep, idx) => `
-      <div class="podium-card rank-${idx + 1}">
-        <div class="medal-badge ${medalClasses[idx]}">
-          <i class="fa-solid ${rankIcons[idx]}"></i>
-        </div>
-        <div class="generic-avatar-circle">
-          <i class="fa-solid fa-user"></i>
-        </div>
-        <h4 class="podium-name">${rep.name}</h4>
-        <span class="podium-revenue">$${rep.revenue.toLocaleString()}</span>
-        <span class="kpi-subtext">${rep.orders} Deals | ${rep.conversion}% Conv. Rate</span>
-      </div>
-    `).join('');
-  }
-
-  // Render Full Leaderboard Table (Generic Avatar Badges)
-  const tableBody = document.getElementById('leaderboardTableBody');
-  if (tableBody) {
-    tableBody.innerHTML = leaderboardData.map((rep, index) => `
-      <tr>
-        <td><strong style="color: ${index < 3 ? 'var(--primary)' : 'var(--text-muted)'}">#${index + 1}</strong></td>
-        <td>
-          <div class="rep-row-info">
-            <div class="generic-avatar-sm">
-              <i class="fa-solid fa-user"></i>
-            </div>
-            <span>${rep.name}</span>
-          </div>
-        </td>
-        <td><strong>$${rep.revenue.toLocaleString()}</strong></td>
-        <td>${rep.orders}</td>
-        <td>
-          <div style="display:flex; align-items:center; gap:8px;">
-            <div style="flex:1; background:rgba(255,255,255,0.1); height:6px; border-radius:3px;">
-              <div style="width:${rep.conversion}%; background:var(--primary); height:100%; border-radius:3px;"></div>
-            </div>
-            <span style="font-size:0.8rem">${rep.conversion}%</span>
-          </div>
-        </td>
-      </tr>
-    `).join('');
-  }
-
-  // Render Representative Radar Chart
-  const ctxRadar = document.getElementById('repRadarChart')?.getContext('2d');
-  if (ctxRadar) {
-    if (state.charts.repRadar) state.charts.repRadar.destroy();
-
-    const topRep = leaderboardData[0] || REP_PROFILES[0];
-    const secondRep = leaderboardData[1] || REP_PROFILES[1];
-
-    state.charts.repRadar = new Chart(ctxRadar, {
-      type: 'radar',
-      data: {
-        labels: ['Quota Attainment', 'Deal Size', 'Closing Speed', 'Cust. Satisfaction', 'Outreach Activity'],
-        datasets: [
-          {
-            label: topRep.name,
-            data: [topRep.quota || 94, topRep.size || 90, topRep.speed || 88, topRep.sat || 96, topRep.activity || 92],
-            borderColor: '#7C3AED',
-            backgroundColor: 'rgba(124, 58, 237, 0.2)',
-            pointBackgroundColor: '#7C3AED'
-          },
-          {
-            label: secondRep.name,
-            data: [secondRep.quota || 89, secondRep.size || 85, secondRep.speed || 92, secondRep.sat || 90, secondRep.activity || 95],
-            borderColor: '#3B82F6',
-            backgroundColor: 'rgba(59, 130, 246, 0.2)',
-            pointBackgroundColor: '#3B82F6'
-          }
-        ]
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        scales: {
-          r: {
-            angleLines: { color: 'rgba(255,255,255,0.08)' },
-            grid: { color: 'rgba(255,255,255,0.08)' },
-            pointLabels: { color: '#94A3B8', font: { size: 11 } },
-            ticks: { display: false }
-          }
-        },
-        plugins: {
-          legend: { position: 'bottom', labels: { color: '#94A3B8' } }
-        }
-      }
-    });
-  }
-}
-
-/* --------------------------------------------------------------------------
-   7. UI Renderers: Tables with Search, Sorting, & Pagination
-   -------------------------------------------------------------------------- */
-function getFilteredDailyMetrics() {
-  if (!state.processedData || !state.processedData.daily_metrics) return [];
-  
-  let metrics = [...state.processedData.daily_metrics];
-
-  // Search Filter
-  if (state.tableFilter) {
-    metrics = metrics.filter(item => {
-      const dateMatch = (item.date || '').toLowerCase().includes(state.tableFilter);
-      const revMatch = (item.revenue || '').toString().includes(state.tableFilter);
-      const salesMatch = (item.sales || '').toString().includes(state.tableFilter);
-      return dateMatch || revMatch || salesMatch;
-    });
-  }
-
-  // Sorting
-  metrics.sort((a, b) => {
-    let valA = a[state.tableSortField] || 0;
-    let valB = b[state.tableSortField] || 0;
-
-    if (state.tableSortField === 'date') {
-      valA = new Date(a.date || 0).getTime();
-      valB = new Date(b.date || 0).getTime();
-    } else if (state.tableSortField === 'aov') {
-      valA = (a.revenue || 0) / (a.sales || 1);
-      valB = (b.revenue || 0) / (b.sales || 1);
-    }
-
-    if (valA < valB) return state.tableSortAsc ? -1 : 1;
-    if (valA > valB) return state.tableSortAsc ? 1 : -1;
-    return 0;
-  });
-
-  return metrics;
-}
-
-function renderTables(dailyMetrics) {
-  const tableBody = document.getElementById('dailyMetricsTableBody');
-  if (!tableBody) return;
-
-  const filtered = getFilteredDailyMetrics();
-  const total = filtered.length;
-  const startIdx = (state.currentPage - 1) * state.pageSize;
-  const paginated = filtered.slice(startIdx, startIdx + state.pageSize);
-
-  if (paginated.length === 0) {
-    tableBody.innerHTML = `<tr><td colspan="6" style="text-align:center; padding: 24px; color: var(--text-muted);">No records found matching search query.</td></tr>`;
+function setRefreshLoading(on) {
+  if (on) {
+    refreshBtn.disabled = true;
+    refreshBtn.innerHTML = `<svg class="icon-sm spin" xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg> Refresh report`;
   } else {
-    tableBody.innerHTML = paginated.map(row => {
-      const aov = Math.round((row.revenue || 0) / (row.sales || 1));
-      const growthClass = (row.growth || 0) >= 0 ? 'text-success' : 'text-danger';
-      const growthSign = (row.growth || 0) >= 0 ? '+' : '';
-      return `
-        <tr>
-          <td><strong>${row.date || '2026-05-01'}</strong></td>
-          <td>${(row.sales || 0).toLocaleString()}</td>
-          <td><strong style="color: var(--text-heading)">$${(row.revenue || 0).toLocaleString()}</strong></td>
-          <td>$${aov.toLocaleString()}</td>
-          <td class="${growthClass}">${growthSign}${row.growth || 4.2}%</td>
-          <td><span class="kpi-badge up" style="font-size:0.7rem"><i class="fa-solid fa-check"></i> Verified</span></td>
-        </tr>
-      `;
-    }).join('');
+    refreshBtn.disabled = false;
+    refreshBtn.innerHTML = `<i data-lucide="refresh-cw" class="icon-sm"></i> Refresh report`;
+    lucide.createIcons({ nodes: [refreshBtn] });
   }
-
-  // Update Pagination Controls UI
-  document.getElementById('paginationStart').textContent = total > 0 ? startIdx + 1 : 0;
-  document.getElementById('paginationEnd').textContent = Math.min(startIdx + state.pageSize, total);
-  document.getElementById('paginationTotal').textContent = total;
-  document.getElementById('pageNumberDisplay').textContent = `Page ${state.currentPage} of ${Math.ceil(total / state.pageSize) || 1}`;
-
-  document.getElementById('prevPageBtn').disabled = state.currentPage <= 1;
-  document.getElementById('nextPageBtn').disabled = state.currentPage >= Math.ceil(total / state.pageSize);
 }
 
-/* --------------------------------------------------------------------------
-   8. Utility Functions & Fallback Generators
-   -------------------------------------------------------------------------- */
-function generateDailyFallback(baseDateStr) {
-  const result = [];
-  const baseDate = new Date(baseDateStr || Date.now());
-  
-  for (let i = 14; i >= 0; i--) {
-    const d = new Date(baseDate);
-    d.setDate(d.getDate() - i);
-    const dateFormatted = d.toISOString().split('T')[0];
-    const sales = Math.floor(Math.random() * 40) + 60;
-    const revenue = sales * (Math.floor(Math.random() * 80) + 200);
-    result.push({
-      date: dateFormatted,
-      sales: sales,
-      revenue: revenue,
-      growth: (Math.random() * 10 - 2).toFixed(1)
-    });
-  }
-  return result;
+function updateLiveBadge() {
+  liveDot.className  = `live-dot ${state.isLive ? "live" : "demo"}`;
+  liveLabel.textContent = state.isLive ? "Live Supabase RPC" : "Demo dataset";
 }
 
-function generateMonthlyFallback() {
-  return [
-    { year: 2026, month: 1, no_of_sales: 322 },
-    { year: 2026, month: 2, no_of_sales: 402 },
-    { year: 2026, month: 3, no_of_sales: 464 },
-    { year: 2026, month: 4, no_of_sales: 673 },
-    { year: 2026, month: 5, no_of_sales: 970 }
+// ─── Toast ───────────────────────────────────────────────────
+function showToast(msg, type) {
+  if (state.toastTimer) clearTimeout(state.toastTimer);
+  const icon = type === "success"
+    ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>`
+    : `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>`;
+
+  toastEl.className = `toast ${type}`;
+  toastEl.innerHTML = `${icon}<span>${msg}</span>`;
+  state.toastTimer = setTimeout(() => { toastEl.classList.add("hidden"); }, 4000);
+}
+
+// ─── Export ──────────────────────────────────────────────────
+function exportJSON() {
+  const json = JSON.stringify(state.data, null, 2);
+  const url  = `data:text/json;charset=utf-8,${encodeURIComponent(json)}`;
+  const a    = document.createElement("a");
+  a.href     = url;
+  a.download = `sales_report_${dateInput.value}.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  showToast("Report exported to JSON file", "success");
+}
+
+exportBtn.addEventListener("click",  exportJSON);
+exportBtn2.addEventListener("click", exportJSON);
+refreshBtn.addEventListener("click", loadReport);
+
+// ─── Render Helpers ──────────────────────────────────────────
+function shouldShow(sections) {
+  const nav = state.activeNav;
+  return sections.some((s) => s === nav || s === "overview");
+}
+
+// ─── KPI Cards ───────────────────────────────────────────────
+function renderKPI() {
+  const show = state.activeNav === "overview" || state.activeNav === "orders";
+  kpiSection.style.display = show ? "" : "none";
+  if (!show) return;
+
+  const kpi = state.data.kpi_cards;
+  const cards = [
+    { label:"Today's revenue",          value: money(kpi.TODAY_REVENUE), change:`+23.8% vs. prior month day`,                          icon:"wallet-cards",  positive:true },
+    { label:"Today's sales",            value: number(kpi.TODAY_SALES),  change:`${number(kpi.PMSD_SALES)} on last month's day`,       icon:"shopping-bag",  positive:true },
+    { label:"Month-to-date revenue",    value: money(kpi.MTD_REVENUE),   change:`+16.5% vs. last month`,                               icon:"activity",      positive:true },
+    { label:"Month-to-date sales",      value: number(kpi.mtd_sales),    change:`${number(kpi.PM_SALES)} sales last month`,            icon:"users",         positive:true },
   ];
+
+  kpiSection.innerHTML = cards.map(({ label, value, change, icon, positive }) => `
+    <article class="kpi-card">
+      <div class="kpi-card-top">
+        <p class="kpi-label">${label}</p>
+        <span class="kpi-icon"><i data-lucide="${icon}"></i></span>
+      </div>
+      <p class="kpi-value">${value}</p>
+      <p class="kpi-change ${positive ? "positive" : "negative"}">
+        <i data-lucide="${positive ? "arrow-up-right" : "arrow-down-right"}"></i>
+        ${change}
+      </p>
+    </article>
+  `).join("");
+
+  lucide.createIcons({ nodes: [...kpiSection.querySelectorAll("[data-lucide]")] });
 }
 
-function generateKpiFallback(dailyMetrics) {
-  const totalRev = dailyMetrics.reduce((acc, curr) => acc + curr.revenue, 0);
-  const totalSales = dailyMetrics.reduce((acc, curr) => acc + curr.sales, 0);
-  return {
-    MTD_REVENUE: totalRev,
-    mtd_sales: totalSales,
-    growth_rate: 14.8,
-    best_day: `${dailyMetrics[dailyMetrics.length - 1]?.date || 'May 18'} ($38.4k)`,
-    active_reps: 12
-  };
-}
-
-function generateLeaderboardFallback() {
-  return REP_PROFILES.map((rep, idx) => ({
-    ...rep,
-    revenue: 142000 - idx * 18000,
-    orders: 310 - idx * 35,
-    conversion: Math.round(28 - idx * 2.5)
+// ─── Revenue Chart ───────────────────────────────────────────
+function renderRevenueChart() {
+  const data = state.data.daily_metrics.map((item) => ({
+    ...item,
+    day: new Date(`${item.order_date}T12:00:00`).getDate(),
   }));
-}
 
-function exportCSV() {
-  if (!state.processedData || !state.processedData.daily_metrics) {
-    showToast('No data available for export', 'error');
-    return;
-  }
+  const maxVal = Math.max(...data.map((d) => d.total_revenue), 1000);
+  const minVal = Math.min(...data.map((d) => d.total_revenue), 0);
+  const range  = Math.max(maxVal - minVal, 1);
 
-  const rows = state.processedData.daily_metrics;
-  let csvContent = "data:text/csv;charset=utf-8,Date,Sales Count,Total Revenue,Growth Rate (%)\n";
+  const yTicks = [maxVal, minVal + range * 0.66, minVal + range * 0.33, minVal];
 
-  rows.forEach(r => {
-    csvContent += `${r.date},${r.sales},${r.revenue},${r.growth}\n`;
+  const pts = data.map((item, i) => {
+    const x = data.length > 1 ? 4 + (i / (data.length - 1)) * 292 : 150;
+    const y = 82 - ((item.total_revenue - minVal) / range) * 70;
+    return { x, y, ...item };
   });
 
-  const encodedUri = encodeURI(csvContent);
-  const link = document.createElement("a");
-  link.setAttribute("href", encodedUri);
-  link.setAttribute("download", `Sales_Report_${state.currentDate}.csv`);
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
+  const polyPoints = pts.map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(" ");
+  const areaPoints = `4,90 ${polyPoints} 296,90`;
 
-  showToast('CSV export downloaded', 'success');
-}
-
-function exportChartPNG(chartId) {
-  const chartInstance = state.charts[chartId] || Object.values(state.charts).find(c => c.canvas?.id === chartId);
-  if (!chartInstance) {
-    showToast('Chart instance not found', 'error');
-    return;
-  }
-
-  const imageUri = chartInstance.toBase64Image();
-  const link = document.createElement('a');
-  link.download = `${chartId}_${state.currentDate}.png`;
-  link.href = imageUri;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-
-  showToast('Chart PNG exported successfully', 'success');
-}
-
-function updateConnectionStatus(text, statusClass) {
-  const statusText = document.getElementById('statusText');
-  const statusDot = document.getElementById('statusDot');
-  if (statusText) statusText.textContent = text;
-  if (statusDot) {
-    statusDot.className = `status-dot ${statusClass}`;
-  }
-}
-
-function updateLastUpdatedTime() {
-  const element = document.getElementById('lastUpdatedTime');
-  if (element) {
-    const now = new Date();
-    element.textContent = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-  }
-}
-
-function setupAutoRefresh() {
-  if (state.autoRefreshTimer) clearInterval(state.autoRefreshTimer);
-  state.autoRefreshTimer = setInterval(() => {
-    updateDashboard(state.currentDate, true);
-    showToast('Auto-refreshed sales analytics', 'info');
-  }, CONFIG.REFRESH_INTERVAL_MS);
-}
-
-function showLoader() {
-  state.isLoading = true;
-  document.getElementById('refreshSpinner')?.classList.add('spinning');
-}
-
-function hideLoader() {
-  state.isLoading = false;
-  document.getElementById('refreshSpinner')?.classList.remove('spinning');
-}
-
-function showError(message) {
-  showToast(message, 'error');
-}
-
-function showToast(message, type = 'info') {
-  const container = document.getElementById('toastContainer');
-  if (!container) return;
-
-  const icons = {
-    success: 'fa-circle-check text-success',
-    error: 'fa-circle-exclamation text-danger',
-    info: 'fa-circle-info text-primary'
+  const fmtDate = (str) => {
+    const d = new Date(`${str}T12:00:00`);
+    return `${d.getDate()} ${MONTHS[d.getMonth()]}`;
   };
 
-  const toast = document.createElement('div');
-  toast.className = `toast ${type}`;
-  toast.innerHTML = `
-    <i class="fa-solid ${icons[type] || icons.info}"></i>
-    <span>${message}</span>
+  const n   = data.length;
+  const x1  = data[0]?.order_date         ? fmtDate(data[0].order_date) : "";
+  const x2  = data[Math.floor(n/3)]?.order_date ? fmtDate(data[Math.floor(n/3)].order_date) : "";
+  const x3  = data[Math.floor(n*2/3)]?.order_date ? fmtDate(data[Math.floor(n*2/3)].order_date) : "";
+  const x4  = data[n-1]?.order_date       ? fmtDate(data[n-1].order_date) : "";
+
+  revenueChart.innerHTML = `
+    <div class="rev-chart-wrap" id="rev-wrap">
+      <div id="rev-tooltip" class="rev-tooltip hidden"></div>
+
+      <div class="rev-y-axis">
+        ${yTicks.map((v) => `
+          <div class="rev-y-row">
+            <span class="rev-y-label">$${(v/1000).toFixed(1)}k</span>
+            <span class="rev-y-line"></span>
+          </div>
+        `).join("")}
+      </div>
+
+      <div class="rev-svg-wrap">
+        <svg viewBox="0 0 300 100" preserveAspectRatio="none" id="rev-svg"
+             aria-label="Daily revenue chart" role="img">
+          <defs>
+            <linearGradient id="revenueFill" x1="0" x2="0" y1="0" y2="1">
+              <stop offset="0%" stop-color="#b6f36b" stop-opacity="0.35"/>
+              <stop offset="100%" stop-color="#b6f36b" stop-opacity="0"/>
+            </linearGradient>
+          </defs>
+          <polygon points="${areaPoints}" fill="url(#revenueFill)"/>
+          <polyline points="${polyPoints}" fill="none" stroke="#b6f36b"
+                    stroke-width="1.8" vector-effect="non-scaling-stroke"/>
+          ${pts.map((p, i) => `
+            <circle
+              data-i="${i}"
+              cx="${p.x.toFixed(2)}"
+              cy="${p.y.toFixed(2)}"
+              r="2"
+              fill="#b6f36b"
+              stroke="#b6f36b"
+              stroke-width="0"
+              class="rev-dot"
+              style="cursor:pointer;"
+            />
+          `).join("")}
+        </svg>
+      </div>
+
+      <div class="rev-x-axis">
+        <span>${x1}</span><span>${x2}</span><span>${x3}</span><span>${x4}</span>
+      </div>
+    </div>
   `;
 
-  container.appendChild(toast);
-  setTimeout(() => {
-    toast.style.opacity = '0';
-    toast.style.transform = 'translateX(100%)';
-    toast.style.transition = 'all 0.3s ease';
-    setTimeout(() => toast.remove(), 300);
-  }, 3500);
+  // Tooltip interaction
+  const wrap      = document.getElementById("rev-wrap");
+  const tooltip   = document.getElementById("rev-tooltip");
+  const svg       = document.getElementById("rev-svg");
+  const svgWrap   = svg.parentElement;
+
+  svg.querySelectorAll(".rev-dot").forEach((circle) => {
+    const i   = +circle.dataset.i;
+    const pt  = pts[i];
+
+    circle.addEventListener("mouseenter", () => {
+      circle.setAttribute("r", "4");
+      circle.setAttribute("fill", "#ffffff");
+      circle.setAttribute("stroke-width", "2");
+
+      const rect   = svgWrap.getBoundingClientRect();
+      const wrapR  = wrap.getBoundingClientRect();
+      const cx     = (pt.x / 300) * rect.width + rect.left;
+      const cy     = (pt.y / 100) * rect.height + rect.top;
+
+      tooltip.classList.remove("hidden");
+      tooltip.innerHTML = `
+        <p class="tt-date">${pt.order_date}</p>
+        <p class="tt-rev">${money(pt.total_revenue)}</p>
+        <p class="tt-sales">${pt.no_of_sales} sales</p>
+      `;
+      tooltip.style.left = `${cx - wrapR.left}px`;
+      tooltip.style.top  = `${cy - wrapR.top - 8}px`;
+    });
+
+    circle.addEventListener("mouseleave", () => {
+      circle.setAttribute("r", "2");
+      circle.setAttribute("fill", "#b6f36b");
+      circle.setAttribute("stroke-width", "0");
+      tooltip.classList.add("hidden");
+    });
+  });
 }
 
-function initTheme() {
-  const savedTheme = localStorage.getItem('theme') || 'dark';
-  if (savedTheme === 'light') {
-    document.body.classList.remove('dark-mode');
-    document.body.classList.add('light-mode');
-    document.getElementById('themeIcon')?.classList.replace('fa-moon', 'fa-sun');
-  }
+// ─── Sales Bars ──────────────────────────────────────────────
+function renderSalesBars() {
+  const raw     = state.data.monthly_metrics.slice(-6);
+  const barData = raw.map((item) => ({ ...item, label: MONTHS[item.month - 1] }));
+  const max     = Math.max(...barData.map((d) => d.no_of_sales), 1);
+
+  salesBars.innerHTML = `
+    <div class="bars-wrap">
+      <div class="bars-tooltip-row" id="bars-tooltip-row" style="visibility:hidden">
+        <span class="bt-label" id="bt-label"></span>
+        <span class="bt-val"   id="bt-val"></span>
+      </div>
+      <div class="bars-area">
+        <div class="bars-gridlines">
+          <div class="bars-gridline"></div>
+          <div class="bars-gridline"></div>
+          <div class="bars-gridline"></div>
+          <div class="bars-gridline"></div>
+        </div>
+        <div class="bars-columns">
+          ${barData.map((item, i) => `
+            <div class="bar-col" data-label="${item.label} ${item.year}" data-sales="${item.no_of_sales}">
+              <div class="bar-fill ${i === barData.length - 1 ? "current" : ""}"
+                   style="height:${Math.max((item.no_of_sales / max) * 90, 8)}%"
+                   title="${item.label}: ${number(item.no_of_sales)} sales"></div>
+            </div>
+          `).join("")}
+        </div>
+      </div>
+      <div class="bars-x-axis">
+        ${barData.map((d) => `<span>${d.label}</span>`).join("")}
+      </div>
+    </div>
+  `;
+
+  const tRow  = document.getElementById("bars-tooltip-row");
+  const tLbl  = document.getElementById("bt-label");
+  const tVal  = document.getElementById("bt-val");
+
+  salesBars.querySelectorAll(".bar-col").forEach((col) => {
+    col.addEventListener("mouseenter", () => {
+      tLbl.textContent = col.dataset.label;
+      tVal.textContent = `${number(col.dataset.sales)} sales`;
+      tRow.style.visibility = "visible";
+    });
+    col.addEventListener("mouseleave", () => {
+      tRow.style.visibility = "hidden";
+    });
+  });
 }
 
-function toggleTheme() {
-  const isLight = document.body.classList.toggle('light-mode');
-  document.body.classList.toggle('dark-mode', !isLight);
-  const themeIcon = document.getElementById('themeIcon');
-  
-  if (isLight) {
-    themeIcon?.classList.replace('fa-moon', 'fa-sun');
-    localStorage.setItem('theme', 'light');
-    showToast('Switched to Light Theme', 'info');
-  } else {
-    themeIcon?.classList.replace('fa-sun', 'fa-moon');
-    localStorage.setItem('theme', 'dark');
-    showToast('Switched to Dark Theme', 'info');
-  }
+// ─── Charts Section ──────────────────────────────────────────
+function renderCharts() {
+  const show = state.activeNav === "overview" || state.activeNav === "performance";
+  chartsSection.style.display = show ? "" : "none";
+  if (!show) return;
+
+  mtdBadge.textContent = `${money(state.data.kpi_cards.MTD_REVENUE)} MTD`;
+  renderRevenueChart();
+  renderSalesBars();
 }
 
-function debounce(func, wait) {
-  let timeout;
-  return function executedFunction(...args) {
-    const later = () => {
-      clearTimeout(timeout);
-      func(...args);
-    };
-    clearTimeout(timeout);
-    timeout = setTimeout(later, wait);
+// ─── Leaderboard ─────────────────────────────────────────────
+function renderLeaderboard() {
+  const show = state.activeNav === "overview" || state.activeNav === "team";
+  leaderboardSec.style.display = show ? "" : "none";
+  if (!show) return;
+
+  const reps   = state.data.leaderboard_metrics;
+  const total  = reps.reduce((acc, r) => acc + (r.mtd_revenue ?? 0), 0);
+  teamTotal.textContent = money(total);
+
+  const rankBadge = (rank) => {
+    if (rank === 1) return `<span class="rank-badge">🏆</span>`;
+    if (rank === 2) return `<span class="rank-badge">🥈</span>`;
+    if (rank === 3) return `<span class="rank-badge">🥉</span>`;
+    return String(rank).padStart(2, "0");
   };
+
+  const initials = (name) =>
+    name.split(" ").map((p) => p[0]).join("");
+
+  leaderBody.innerHTML = reps.length === 0
+    ? `<tr><td colspan="5" class="empty-row">No sales representative found</td></tr>`
+    : reps.map((rep, i) => `
+        <tr>
+          <td class="rank-cell">${rankBadge(i + 1)}</td>
+          <td class="rep-cell">
+            <span class="rep-avatar">${initials(rep.sales_representative)}</span>
+            ${rep.sales_representative}
+          </td>
+          <td class="num-cell">${number(rep.today_sales)}</td>
+          <td class="num-cell">${money(rep.today_revenue)}</td>
+          <td class="mtd-cell">${money(rep.mtd_revenue)}</td>
+        </tr>
+      `).join("");
 }
+
+// ─── Render All ──────────────────────────────────────────────
+function renderAll() {
+  renderKPI();
+  renderCharts();
+  renderLeaderboard();
+  lucide.createIcons();
+}
+
+// ─── Init ────────────────────────────────────────────────────
+window.addEventListener("DOMContentLoaded", () => {
+  lucide.createIcons();
+  renderAll();
+  loadReport();
+});

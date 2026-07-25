@@ -1,319 +1,163 @@
 <!DOCTYPE html>
 <html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Anu SIm Sales Analytics Dashboard</title>
-  <meta name="description" content="Premium SaaS-style Sales Analytics Dashboard powered by Supabase RPC">
-  
-  <!-- Fonts -->
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
-  
-  <!-- Icons -->
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
-  
-  <!-- Chart.js CDN -->
-  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-  
-  <!-- Stylesheet -->
-  <link rel="stylesheet" href="style.css">
-</head>
-<body class="dark-mode">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Sales Dashboard</title>
+    <meta name="description" content="Real-time sales dashboard with daily/monthly metrics, revenue charts, and team leaderboard." />
+    <link rel="stylesheet" href="styles.css" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <!-- Lucide icons via CDN -->
+    <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.js"></script>
+  </head>
+  <body>
+    <!-- Toast -->
+    <div id="toast" class="toast hidden"></div>
 
-  <div class="app-container">
-    
-    <!-- Sidebar Navigation -->
-    <aside class="sidebar" id="sidebar">
-      <div class="sidebar-header">
-        <div class="logo">
-          <div class="logo-icon"><i class="fa-solid fa-chart-line"></i></div>
-          <span class="logo-text">Anu SIm<span class="logo-accent"> Sales</span></span>
-        </div>
-        <button class="mobile-close-btn" id="mobileCloseBtn" aria-label="Close sidebar"><i class="fa-solid fa-xmark"></i></button>
-      </div>
+    <!-- Mobile overlay -->
+    <div id="sidebar-overlay" class="sidebar-overlay hidden"></div>
 
-      <nav class="sidebar-nav">
-        <div class="nav-section-title">MAIN MENU</div>
-        <a href="#dashboard" class="nav-item active" data-view="dashboard">
-          <i class="fa-solid fa-chart-pie"></i>
-          <span>Dashboard</span>
-        </a>
-        <a href="#analytics" class="nav-item" data-view="analytics">
-          <i class="fa-solid fa-chart-line"></i>
-          <span>Sales Analytics</span>
-        </a>
-        <a href="#kpis" class="nav-item" data-view="kpis">
-          <i class="fa-solid fa-cubes"></i>
-          <span>KPI Metrics</span>
-        </a>
-        <a href="#leaderboard" class="nav-item" data-view="leaderboard">
-          <i class="fa-solid fa-trophy"></i>
-          <span>Leaderboard</span>
-        </a>
-        <a href="#monthly" class="nav-item" data-view="monthly">
-          <i class="fa-solid fa-calendar-days"></i>
-          <span>Monthly View</span>
-        </a>
-
-        <div class="nav-section-title">PREFERENCES</div>
-        <a href="#settings" class="nav-item" data-view="settings">
-          <i class="fa-solid fa-sliders"></i>
-          <span>Settings</span>
-        </a>
-      </nav>
-
-      <div class="sidebar-footer">
-        <div class="status-indicator-box">
-          <span class="status-dot online" id="statusDot"></span>
-          <span class="status-text" id="statusText">Supabase Connected</span>
-        </div>
-      </div>
-    </aside>
-
-    <!-- Main Content Area -->
-    <main class="main-content">
-      
-      <!-- Top Navbar -->
-      <header class="navbar">
-        <div class="navbar-left">
-          <button class="mobile-toggle-btn" id="mobileToggleBtn" aria-label="Open menu"><i class="fa-solid fa-bars"></i></button>
-          <div class="page-title-group">
-            <h1 class="page-title" id="pageTitle">Anu SIm Sales Dashboard</h1>
-            <p class="page-subtitle">Real-time revenue performance & representative insights</p>
-          </div>
-        </div>
-
-        <div class="navbar-right">
-          <!-- Global Search -->
-          <div class="search-box">
-            <i class="fa-solid fa-magnifying-glass search-icon"></i>
-            <input type="text" id="globalSearchInput" placeholder="Search sales, reps, or date (⌘K)...">
-            <span class="search-shortcut">⌘K</span>
-          </div>
-
-          <!-- Date Selector -->
-          <div class="date-selector-wrapper">
-            <i class="fa-solid fa-calendar"></i>
-            <input type="date" id="datePicker" class="date-picker-input">
-          </div>
-
-          <!-- Action Buttons -->
-          <div class="action-buttons">
-            <button class="btn-secondary" id="refreshBtn" title="Refresh Data">
-              <i class="fa-solid fa-rotate-right" id="refreshSpinner"></i>
-              <span class="btn-text">Refresh</span>
-            </button>
-            <button class="btn-secondary" id="exportCsvBtn" title="Export CSV">
-              <i class="fa-solid fa-file-csv"></i>
-              <span class="btn-text">Export CSV</span>
-            </button>
-            <button class="btn-icon" id="themeToggleBtn" title="Toggle Theme">
-              <i class="fa-solid fa-moon" id="themeIcon"></i>
-            </button>
-          </div>
-        </div>
-      </header>
-
-      <!-- Subheader Controls / Info Bar -->
-      <div class="subheader-bar">
-        <div class="last-updated-tag">
-          <i class="fa-solid fa-clock-rotate-left"></i>
-          <span>Last updated: <strong id="lastUpdatedTime">Just now</strong></span>
-        </div>
-
-        <div class="auto-refresh-toggle">
-          <label class="switch-label" for="autoRefreshToggle">
-            <input type="checkbox" id="autoRefreshToggle" checked>
-            <span class="slider round"></span>
-          </label>
-          <span class="auto-refresh-text">Auto Refresh (5m)</span>
-        </div>
-      </div>
-
-      <!-- Main Dashboard View Container -->
-      <div class="content-body" id="contentBody">
-        
-        <!-- SECTION 1: KPI CARDS -->
-        <section class="section-container" id="kpiSection">
-          <div class="section-header">
-            <h2 class="section-title"><i class="fa-solid fa-gauge-high"></i> Key Performance Indicators</h2>
-          </div>
-
-          <div class="kpi-grid" id="kpiGrid">
-            <!-- Rendered dynamically or via Skeleton -->
-            <div class="kpi-card skeleton"></div>
-            <div class="kpi-card skeleton"></div>
-            <div class="kpi-card skeleton"></div>
-            <div class="kpi-card skeleton"></div>
-            <div class="kpi-card skeleton"></div>
-            <div class="kpi-card skeleton"></div>
-          </div>
-        </section>
-
-        <!-- SECTION 2: DAILY METRICS & CHARTS -->
-        <section class="section-container" id="dailyMetricsSection">
-          <div class="grid-2-col">
-            <!-- Line Chart: Revenue Trend -->
-            <div class="glass-card chart-card">
-              <div class="card-header">
-                <div>
-                  <h3 class="card-title"><i class="fa-solid fa-chart-line text-primary"></i> Daily Revenue Trend</h3>
-                  <p class="card-subtitle">Revenue volume over time</p>
-                </div>
-                <div class="card-actions">
-                  <button class="btn-icon-sm" onclick="exportChartPNG('revenueLineChart')" title="Download PNG"><i class="fa-solid fa-download"></i></button>
-                </div>
-              </div>
-              <div class="chart-wrapper">
-                <canvas id="revenueLineChart"></canvas>
-              </div>
+    <div class="app-wrapper">
+      <!-- Sidebar -->
+      <aside id="sidebar" class="sidebar">
+        <div class="sidebar-header">
+          <div class="sidebar-brand">
+            <div class="brand-icon">
+              <i data-lucide="activity" class="icon-brand"></i>
             </div>
+            <div>
+              <p class="brand-title">Anu Sim Sales</p>
+              <p class="brand-sub">sales command</p>
+            </div>
+          </div>
+          <button id="sidebar-close" class="sidebar-close lg-hidden" aria-label="Close sidebar">
+            <i data-lucide="x"></i>
+          </button>
+        </div>
 
-            <!-- Doughnut Chart: Category Distribution -->
-            <div class="glass-card chart-card">
-              <div class="card-header">
+        <nav class="sidebar-nav" aria-label="Primary navigation">
+          <button class="nav-item active" data-view="overview">
+            <i data-lucide="layout-dashboard"></i>
+            <span>Overview</span>
+            <span class="nav-dot"></span>
+          </button>
+          <button class="nav-item" data-view="orders">
+            <i data-lucide="wallet-cards"></i>
+            <span>Orders &amp; Metrics</span>
+          </button>
+          <button class="nav-item" data-view="performance">
+            <i data-lucide="activity"></i>
+            <span>Performance</span>
+          </button>
+          <button class="nav-item" data-view="team">
+            <i data-lucide="users"></i>
+            <span>Sales team</span>
+          </button>
+        </nav>
+      </aside>
+
+      <!-- Main -->
+      <div class="main-area">
+        <!-- Header -->
+        <header class="top-header">
+          <div class="header-left">
+            <button id="menu-btn" class="icon-btn lg-hidden" aria-label="Open sidebar">
+              <i data-lucide="menu"></i>
+            </button>
+            <h1 class="page-title">Sales Overview</h1>
+          </div>
+          <div class="header-right">
+            <div id="live-badge" class="live-badge">
+              <span id="live-dot" class="live-dot demo"></span>
+              <span id="live-label">Demo dataset</span>
+            </div>
+            <button id="export-btn" class="icon-btn" title="Export JSON" aria-label="Export report">
+              <i data-lucide="download"></i>
+            </button>
+            <div class="avatar">AS</div>
+          </div>
+        </header>
+
+        <!-- Content -->
+        <section class="content">
+          <!-- Controls -->
+          <div class="controls-bar">
+            <label class="date-label">
+              <i data-lucide="calendar-days" class="icon-sm"></i>
+              <input id="date-input" type="date" value="2026-05-30" aria-label="Report date" />
+            </label>
+            <button id="refresh-btn" class="btn-primary">
+              <i data-lucide="refresh-cw" class="icon-sm"></i>
+              Refresh report
+            </button>
+            <button id="export-btn2" class="icon-btn" aria-label="Download report" title="Download report file">
+              <i data-lucide="download"></i>
+            </button>
+          </div>
+
+          <!-- KPI Cards -->
+          <div id="kpi-section" class="kpi-grid"></div>
+
+          <!-- Charts -->
+          <div id="charts-section" class="charts-row">
+            <div class="chart-card">
+              <div class="chart-header">
                 <div>
-                  <h3 class="card-title"><i class="fa-solid fa-chart-pie text-secondary"></i> Sales Category Breakdown</h3>
-                  <p class="card-subtitle">Distribution across channels</p>
+                  <p class="chart-title">Daily revenue</p>
+                  <p class="chart-sub">Revenue breakdown &amp; daily metrics</p>
                 </div>
-                <div class="card-actions">
-                  <button class="btn-icon-sm" onclick="exportChartPNG('salesDoughnutChart')" title="Download PNG"><i class="fa-solid fa-download"></i></button>
+                <div id="mtd-badge" class="mtd-badge"></div>
+              </div>
+              <div id="revenue-chart" class="chart-area"></div>
+            </div>
+            <div class="chart-card">
+              <div class="chart-header">
+                <div>
+                  <p class="chart-title">Monthly sales</p>
+                  <p class="chart-sub">Order volume over six months</p>
+                </div>
+                <div class="trend-badge">
+                  <i data-lucide="trending-up" class="icon-xs"></i>
+                  <span>+15.3%</span>
                 </div>
               </div>
-              <div class="chart-wrapper">
-                <canvas id="salesDoughnutChart"></canvas>
-              </div>
+              <div id="sales-bars" class="chart-area"></div>
             </div>
           </div>
 
-          <!-- Searchable Daily Sales Data Table -->
-          <div class="glass-card table-card margin-top-lg">
-            <div class="table-card-header">
+          <!-- Leaderboard -->
+          <section id="leaderboard-section" class="leaderboard-card">
+            <div class="leaderboard-header">
               <div>
-                <h3 class="card-title"><i class="fa-solid fa-table-list text-accent"></i> Daily Sales Operations</h3>
-                <p class="card-subtitle">Detailed breakdown of daily transactions and order performance</p>
+                <p class="leaderboard-title">
+                  <i data-lucide="trophy" class="icon-gold"></i>
+                  Sales leaderboard
+                </p>
+                <p class="leaderboard-sub">Performance ranked by month-to-date sales</p>
               </div>
-              <div class="table-controls">
-                <div class="table-search">
-                  <i class="fa-solid fa-filter"></i>
-                  <input type="text" id="tableFilterInput" placeholder="Filter rows...">
-                </div>
-              </div>
+              <p class="team-mtd">Team MTD <span id="team-total" class="team-total"></span></p>
             </div>
-
-            <div class="table-responsive">
-              <table class="data-table" id="dailyMetricsTable">
+            <div class="table-wrap">
+              <table class="leaderboard-table">
                 <thead>
                   <tr>
-                    <th data-sort="date" class="sortable">Date <i class="fa-solid fa-sort"></i></th>
-                    <th data-sort="sales" class="sortable">Sales Count <i class="fa-solid fa-sort"></i></th>
-                    <th data-sort="revenue" class="sortable">Total Revenue <i class="fa-solid fa-sort"></i></th>
-                    <th data-sort="aov" class="sortable">Avg Order Value <i class="fa-solid fa-sort"></i></th>
-                    <th data-sort="growth" class="sortable">Growth Rate <i class="fa-solid fa-sort"></i></th>
-                    <th>Status</th>
+                    <th>#</th>
+                    <th>Sales representative</th>
+                    <th class="text-right">Today sales</th>
+                    <th class="text-right">Today revenue</th>
+                    <th class="text-right pr">MTD revenue</th>
                   </tr>
                 </thead>
-                <tbody id="dailyMetricsTableBody">
-                  <!-- JS populated -->
-                </tbody>
+                <tbody id="leaderboard-body"></tbody>
               </table>
             </div>
-
-            <!-- Table Pagination -->
-            <div class="table-pagination">
-              <div class="pagination-info">
-                Showing <span id="paginationStart">1</span> to <span id="paginationEnd">10</span> of <span id="paginationTotal">0</span> entries
-              </div>
-              <div class="pagination-controls">
-                <button class="btn-icon-sm" id="prevPageBtn" disabled><i class="fa-solid fa-chevron-left"></i></button>
-                <span class="page-number-display" id="pageNumberDisplay">Page 1</span>
-                <button class="btn-icon-sm" id="nextPageBtn"><i class="fa-solid fa-chevron-right"></i></button>
-              </div>
-            </div>
-          </div>
+          </section>
         </section>
-
-        <!-- SECTION 3: MONTHLY METRICS -->
-        <section class="section-container" id="monthlySection">
-          <div class="glass-card chart-card">
-            <div class="card-header">
-              <div>
-                <h3 class="card-title"><i class="fa-solid fa-chart-column text-success"></i> Monthly Revenue Overview</h3>
-                <p class="card-subtitle">Comparative YTD revenue progress</p>
-              </div>
-              <div class="card-actions">
-                <button class="btn-icon-sm" onclick="exportChartPNG('monthlyBarChart')" title="Download PNG"><i class="fa-solid fa-download"></i></button>
-              </div>
-            </div>
-            <div class="chart-wrapper">
-              <canvas id="monthlyBarChart"></canvas>
-            </div>
-          </div>
-        </section>
-
-        <!-- SECTION 4: LEADERBOARD & REPRESENTATIVE PERFORMANCE -->
-        <section class="section-container" id="leaderboardSection">
-          <div class="section-header">
-            <h2 class="section-title"><i class="fa-solid fa-trophy text-warning"></i> Sales Representatives Leaderboard</h2>
-          </div>
-
-          <!-- Podium Cards -->
-          <div class="podium-container" id="podiumContainer">
-            <!-- JS populated Top 3 Medals -->
-          </div>
-
-          <div class="grid-2-col margin-top-lg">
-            <!-- Leaderboard Table -->
-            <div class="glass-card table-card">
-              <div class="card-header">
-                <h3 class="card-title"><i class="fa-solid fa-medal"></i> Team Performance Ranking</h3>
-              </div>
-              <div class="table-responsive">
-                <table class="data-table" id="leaderboardTable">
-                  <thead>
-                    <tr>
-                      <th>Rank</th>
-                      <th>Representative</th>
-                      <th>Revenue</th>
-                      <th>Orders</th>
-                      <th>Conv. Rate</th>
-                    </tr>
-                  </thead>
-                  <tbody id="leaderboardTableBody">
-                    <!-- JS populated -->
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            <!-- Radar Chart: Representative Capabilities -->
-            <div class="glass-card chart-card">
-              <div class="card-header">
-                <div>
-                  <h3 class="card-title"><i class="fa-solid fa-bullseye text-primary"></i> Rep Performance Attributes</h3>
-                  <p class="card-subtitle">Multi-dimensional team capability metrics</p>
-                </div>
-                <div class="card-actions">
-                  <button class="btn-icon-sm" onclick="exportChartPNG('repRadarChart')" title="Download PNG"><i class="fa-solid fa-download"></i></button>
-                </div>
-              </div>
-              <div class="chart-wrapper">
-                <canvas id="repRadarChart"></canvas>
-              </div>
-            </div>
-          </div>
-        </section>
-
       </div>
-    </main>
-  </div>
+    </div>
 
-  <!-- Toast Notification Container -->
-  <div class="toast-container" id="toastContainer"></div>
-
-  <!-- Main JavaScript File -->
-  <script src="script.js"></script>
-</body>
+    <script src="script.js"></script>
+  </body>
 </html>
